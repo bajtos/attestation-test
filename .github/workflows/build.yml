@@ -1,0 +1,68 @@
+# Builds the binary for both architectures, attests where it was built from,
+# and publishes one immutable release per commit, tagged build-<sha>.
+#
+# A node looks the release up by the commit it is about to check out and
+# verifies the binary with scripts/verify.sh, which needs no GitHub token.
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To create the release.
+      contents: write
+      # To sign the attestation as this workflow run, and to store it.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - run: go test ./...
+
+      - name: Build
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
+              -ldflags "-X main.commit=$COMMIT" \
+              -o "dist/attestation-test-linux-$arch" .
+          done
+
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/attestation-test-linux-*
+
+      # A draft first: an immutable release takes no assets once published.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" dist/provenance.sigstore.jsonl
+          gh release create "build-$COMMIT" --draft --target "$COMMIT" \
+            --title "build-$COMMIT" --notes "Built from $COMMIT." dist/*
+          gh release edit "build-$COMMIT" --draft=false
