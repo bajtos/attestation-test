@@ -11,5 +11,5 @@ func main() {
 }
 
 func message() string {
-	return "attestation-test built from " + commit
+	return "built on another branch from " + commit
 }
