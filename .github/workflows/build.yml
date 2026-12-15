@@ -54,15 +54,11 @@ jobs:
         with:
           subject-path: dist/attestation-test-linux-*
 
-      # A draft first: an immutable release takes no assets once published.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ github.sha }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
-          set -euo pipefail
           cp "$BUNDLE" dist/provenance.sigstore.jsonl
-          gh release create "build-$COMMIT" --draft --target "$COMMIT" \
-            --title "build-$COMMIT" --notes "Built from $COMMIT." dist/*
-          gh release edit "build-$COMMIT" --draft=false
+          scripts/ci/build/publish.sh "$COMMIT" dist
