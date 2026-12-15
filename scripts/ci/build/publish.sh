@@ -14,10 +14,14 @@ commit="$1"
 dist="$2"
 tag="build-$commit"
 
-published_at="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .published_at 2>/dev/null || true)"
-if [ -n "$published_at" ]; then
-  echo "$tag was published at $published_at; nothing to do"
+# gh prints the error body on stdout, so the exit status decides, and only a
+# 404 means the release does not exist yet.
+if response="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1)"; then
+  echo "$tag was published at $(jq -er .published_at <<<"$response"); nothing to do"
   exit 0
+elif ! grep -q 'HTTP 404' <<<"$response"; then
+  echo "::error::could not ask whether $tag is published: $response"
+  exit 1
 fi
 
 # Drafts are not found by tag. A leftover is recent, so the first page has it.
